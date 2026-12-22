@@ -20,6 +20,6 @@ repos:
   # client secrets, private keys, tokens, etc. Run `pre-commit autoupdate` to
   # pin the latest gitleaks release.
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.18.4
+    rev: v8.30.1
     hooks:
       - id: gitleaks
