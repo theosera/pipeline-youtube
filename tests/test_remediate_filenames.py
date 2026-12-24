@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from scripts.remediate_filenames import (
     RenamePlan,
     find_wikilink_refs,
@@ -148,3 +150,43 @@ class TestApply:
         assert ref.read_text(encoding="utf-8") == (
             f"see [[{new_stem}|alias]] and ![[{new_stem}#^00-30]]\n"
         )
+
+    def test_note_with_a_template_token_keeps_its_name_and_links(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ):
+        held = _note(tmp_path, f"A{ZW}", "A")
+        held.write_text("<% x %>\n", encoding="utf-8")
+        moved = _note(tmp_path, f"B{ZW}", "B")
+        ref = _note(tmp_path, "index", "index")
+        ref.write_text(f"[[A{ZW}]] [[B{ZW}]]\n", encoding="utf-8")
+
+        assert main(["--vault", str(tmp_path), "--apply"]) == 0
+
+        assert held.read_text(encoding="utf-8") == "<% x %>\n"
+        assert moved.with_name("B.md").exists()
+        assert ref.read_text(encoding="utf-8") == f"[[A{ZW}]] [[B]]\n"
+        out = capsys.readouterr().out
+        assert "MANUAL review (1)" in out
+        assert "[apply] 1 renamed" in out
+
+    def test_notes_sharing_a_name_are_renamed_together_or_not_at_all(self, tmp_path: Path):
+        plain = _note(tmp_path, f"A{ZW}", "A")
+        other = tmp_path / "Permanent Note" / "08_YouTube学習" / "02" / plain.name
+        other.parent.mkdir()
+        other.write_text("<%\n", encoding="utf-8")
+
+        assert main(["--vault", str(tmp_path), "--apply"]) == 0
+
+        assert plain.exists() and other.exists()
+
+    def test_unreadable_note_is_left_for_manual_review(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        note = _note(tmp_path, f"A{ZW}", "A")
+
+        def _fail(self: Path) -> bytes:
+            raise OSError
+
+        monkeypatch.setattr(Path, "read_bytes", _fail)
+        plans, _ = scan(tmp_path)
+        assert [(p.path, p.manual_review) for p in plans] == [(note, True)]

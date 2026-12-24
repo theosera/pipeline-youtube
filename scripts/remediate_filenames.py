@@ -9,6 +9,8 @@ invisible / homoglyph concealment in each note's filename and its frontmatter
 
   * **invisible chars** (zero-width, bidi, RLO, ...) -> a concrete rename
     proposal ``<old> -> <cleaned>`` (safe auto-fix: just strip the invisibles);
+  * **renames of notes that contain a template token** (``<%``) -> reported for
+    HUMAN review only, never auto-renamed (a rename must not start a template);
   * **mixed-script homoglyph tokens** -> reported for HUMAN review only, never
     auto-renamed (a legitimately Cyrillic/Greek title must not be corrupted);
   * every ``[[wikilink]]`` / ``![[embed]]`` elsewhere in the vault that points
@@ -28,7 +30,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 # Make the package importable when run from the repo root or elsewhere.
@@ -63,6 +65,7 @@ class RenamePlan:
     old_stem: str
     new_stem: str
     invisible_code_points: tuple[str, ...]
+    manual_review: bool = False
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,24 @@ def _removed_code_points(raw: str, cleaned: str) -> tuple[str, ...]:
         else:
             removed.append(f"U+{ord(ch):04X}")
     return tuple(removed)
+
+
+def _has_template_token(path: Path) -> bool:
+    """True when the note contains ``<%``, or cannot be read to rule it out."""
+    try:
+        return b"<%" in path.read_bytes()
+    except OSError:
+        return True
+
+
+def _mark_manual_review(plans: list[RenamePlan]) -> list[RenamePlan]:
+    """Mark the renames a human has to make.
+
+    Links name a note by its stem, so notes that share a stem are renamed
+    together or not at all.
+    """
+    held = {p.old_stem for p in plans if _has_template_token(p.path)}
+    return [replace(p, manual_review=p.old_stem in held) for p in plans]
 
 
 def scan(vault_root: Path) -> tuple[list[RenamePlan], list[HomoglyphFlag]]:
@@ -114,7 +135,7 @@ def scan(vault_root: Path) -> tuple[list[RenamePlan], list[HomoglyphFlag]]:
                 homoglyphs.append(
                     HomoglyphFlag(path=md, field=field, tokens=report.mixed_script_tokens)
                 )
-    return plans, homoglyphs
+    return _mark_manual_review(plans), homoglyphs
 
 
 def _wikilink_stem(inner: str) -> str:
@@ -193,7 +214,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: vault root not found: {vault_root}", file=sys.stderr)
         return 2
 
-    plans, homoglyphs = scan(vault_root)
+    found, homoglyphs = scan(vault_root)
+    plans = [p for p in found if not p.manual_review]
+    manual = [p for p in found if p.manual_review]
     old_stems = {p.old_stem for p in plans}
     refs = find_wikilink_refs(vault_root, old_stems)
 
@@ -204,6 +227,11 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"## invisible-char renames ({len(plans)})")
     for p in plans:
+        print(f"- {_rel(vault_root, p.path)}")
+        print(f"    strip {list(p.invisible_code_points)}  ->  {p.new_stem}.md")
+
+    print(f"\n## renames of notes with template tokens — MANUAL review ({len(manual)})")
+    for p in manual:
         print(f"- {_rel(vault_root, p.path)}")
         print(f"    strip {list(p.invisible_code_points)}  ->  {p.new_stem}.md")
 
