@@ -1,8 +1,8 @@
 ---
 name: homoglyph-audit
 description: youtube-pipeline 出力 (Obsidian Vault の `Permanent Note/08_YouTube学習` 配下) を対象に、ファイル名・frontmatter title の homoglyph / 隠蔽系 (不可視・双方向 bidi・ゼロ幅・Latin×Cyrillic/Greek 混在スクリプト) を**外部監査**する read-only スキル。「homoglyph を監査/走査したい」「隠蔽系ファイルをレビュー」「youtube-pipeline 出力の concealment をチェック」「vault の homoglyph audit」と言われたらロードする。決定論プレフィルタ (`prefilter.py` = write-time 防御と同一の `services/confusables`) で一次判定し、フラグ済みの少数だけ LLM が意味トリアージする。検出・レポート専用で、改名/是正はしない。
-# allowed-tools: 監査は Vault 読取 (MCP) と決定論プレフィルタ実行 (Bash) のみ。書込ツールは事前承認しない。
-allowed-tools: Read, Bash
+# allowed-tools: 監査は Vault 読取 (MCP) と決定論プレフィルタの実行だけ。Bash はこの台本 1 本に限り、ほかのコマンドと書込ツールは事前承認しない。
+allowed-tools: Read, Bash(python3 .claude/skills/homoglyph-audit/prefilter.py:*)
 ---
 
 # homoglyph-audit — youtube-pipeline 出力の隠蔽系 外部監査
