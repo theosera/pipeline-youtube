@@ -248,7 +248,7 @@ def run_stage_summary(
         # glossary held straight to disk. Its two sources are a per-run sheet
         # and the persistent ``glossary.json``, and a value that lands in the
         # latter is spliced into *every* later summary — so the ordering, not
-        # the value, is what has to hold. Same class as folding after the strip:
+        # the value, is what has to hold. Same class as folding after the check:
         # a transform sitting behind its own check.
         #
         # It runs *after* ``_extract_one_liner``, not before: the extractor keys
@@ -264,7 +264,7 @@ def run_stage_summary(
                 one_liner = normalize_text(one_liner, glossary)
         validated = _validate_summary_output(body_without_marker)
         # The body is already homoglyph-folded inside _validate_summary_output
-        # (folded BEFORE the HTML/embed/Templater strip so a Cyrillic-obfuscated
+        # (folded BEFORE the HTML/embed/Templater rewrite so a Cyrillic-obfuscated
         # tag cannot re-materialize as active markup after sanitization). The
         # one-liner is extracted upstream of that validation, so check it here
         # before it is persisted to frontmatter.
@@ -285,18 +285,14 @@ def _validate_summary_output(body: str) -> str:
     unknown `![[...]]` embeds are made to read as text before writing.
 
     Homoglyphs are folded FIRST — before the section/range checks and before
-    ``validate_chapter_body`` strips active markup. Folding after the strip
-    would let a Cyrillic/Greek-obfuscated tag such as ``<sсript>`` survive the
-    strip and only then fold into a live ``<script>``; folding up front means
-    the strip operates on the canonical text. The fold is idempotent.
+    ``validate_chapter_body`` makes markup read as text. Folding after it would
+    let a Cyrillic/Greek-obfuscated tag such as ``<sсript>`` through and only
+    then turn it into ``<script>``; folding up front means the rewrite sees the
+    canonical text. The fold is idempotent.
 
-    The section/range checks then run on the **stripped** body, not the raw
+    The section/range checks then run on the **rewritten** body, not the raw
     one. They exist to guarantee what Stage 03 will parse, and what Stage 03
-    parses is what gets written — so checking before the strip meant checking
-    text that no longer existed. Markers hidden inside a removable construct
-    (``<%\\n## 全体サマリ\\n### [00:00 ~ 00:30] x\\n%>``) satisfied the check and
-    were then deleted, and because nothing raised, the repair loop never ran
-    and a body with no required section reached disk.
+    parses is what gets written.
     """
     body = fold_markdown_mixed_script_confusables(body)
     if len(body) > _MAX_OUTPUT_CHARS:
@@ -348,7 +344,7 @@ def _extract_one_liner(body: str) -> tuple[str | None, str]:
 def _clean_one_liner(value: str) -> str | None:
     """Give the one-liner the same checks as the body; None drops it.
 
-    Same order as ``_validate_summary_output``: fold first, then strip, so
+    Same order as ``_validate_summary_output``: fold first, then rewrite, so
     nothing can turn back into markup afterwards.
     """
     folded = fold_mixed_script_confusables(strip_invisibles(value)[0])
