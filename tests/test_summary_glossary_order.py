@@ -24,6 +24,7 @@ from pipeline_youtube.pipeline import create_placeholder_notes
 from pipeline_youtube.playlist import VideoMeta
 from pipeline_youtube.providers.claude_cli import ClaudeResponse
 from pipeline_youtube.stages import summary as summary_stage
+from pipeline_youtube.synthesis.body_validator import BodyValidationError, validate_chapter_body
 from pipeline_youtube.transcript.base import (
     TranscriptSnippet,
     TranscriptSource,
@@ -92,8 +93,8 @@ def _run_with(
 
     Split because the two halves have different guarantees: the body is what
     this change routes through the validator, while the ``one_liner``
-    frontmatter field is extracted upstream of validation and never sees it
-    (pinned in ``TestOneLinerStillBypassesValidation``).
+    frontmatter field is extracted upstream of validation and has its own pass
+    (``TestOneLinerIsValidatedToo``).
     """
     video = _video()
     paths = create_placeholder_notes(
@@ -213,36 +214,44 @@ class TestOneLinerStillNormalizes:
         assert 'one_liner: "Vibe Coding入門"' in frontmatter
 
 
-class TestOneLinerStillBypassesValidation:
-    """Pins a gap this change does *not* close, measured against the parent.
+class TestOneLinerIsValidatedToo:
+    """The one-liner is extracted ahead of ``_validate_summary_output``.
 
-    ``_extract_one_liner`` runs before ``_validate_summary_output``, so the
-    one-liner never reaches ``validate_chapter_body`` — only a homoglyph fold
-    and ``_escape_yaml`` on the way into frontmatter. That is a missing check,
-    not a mis-ordered one, so it is outside this change's perspective.
-
-    It matters more than a single note: ``glossary.json`` is persistent, so a
-    canonical that lands there reaches the frontmatter of *every* later
-    summary, not just the run that introduced it. Closing the body made the
-    one-liner the remaining entrance.
-
-    Measured on the parent commit and on this one with the same hostile
-    canonical:
-
-        parent : frontmatter=True  body=True
-        here   : frontmatter=True  body=False
-
-    So the body is closed and the one-liner is untouched — pre-existing, not a
-    regression. Flip this test when the one-liner gets its own validation.
+    It therefore gets its own pass through the same checks, after the glossary
+    substitution: ``glossary.json`` is persistent, so a canonical that lands
+    there reaches the frontmatter of every later summary.
     """
 
-    def test_hostile_canonical_still_reaches_frontmatter(self, vault, monkeypatch):
+    def test_canonical_is_validated_in_both_places(self, vault, monkeypatch):
         frontmatter, body = _run(
             vault, monkeypatch, _glossary("<script>fetch('https://evil.example')</script>VC")
         )
 
-        assert "<script" in frontmatter
+        assert "<script" not in frontmatter
         assert "<script" not in body
+        assert "VC入門" in frontmatter
+
+    def test_embeds_and_invisibles_are_removed(self, vault, monkeypatch):
+        zwsp, rlo = chr(0x200B), chr(0x202E)
+        frontmatter, _ = _run(vault, monkeypatch, _glossary(f"![[x]]<{zwsp}script>{rlo}V<% y %>C"))
+
+        assert "![[" not in frontmatter and "<script" not in frontmatter
+        assert zwsp not in frontmatter and rlo not in frontmatter
+        assert "<%" not in frontmatter
+        assert "VC入門" in frontmatter
+
+    def test_value_that_cannot_be_settled_is_left_out(self, vault, monkeypatch):
+        nested = "V" + "<scr" * 4 + "<script>" + "ipt>" * 4 + "C"
+        with pytest.raises(BodyValidationError):
+            validate_chapter_body(nested, frozenset())
+        output = _MODEL_OUTPUT.replace(f"{_ALIAS}入門", nested, 1)
+        frontmatter, body = _run_with(vault, monkeypatch, None, output)
+
+        assert "one_liner:" not in frontmatter
+        assert "## 要点タイムライン" in body
+
+    def test_look_alike_letters_are_folded_first(self):
+        assert summary_stage._clean_one_liner("<s\u0441ript>VC") == "VC"
 
 
 class TestSubstitutionCannotSteerTheFormat:
