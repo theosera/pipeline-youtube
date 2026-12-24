@@ -4,10 +4,17 @@ Downloads the audio track via yt-dlp, runs openai-whisper, and returns
 a TranscriptResult with word-level timestamps. This is the last resort
 when YouTube provides neither official nor auto-generated captions.
 
+Audio folder
+------------
+Each download goes to a fresh folder of its own in the system temp directory
+(``tempfile``, readable by the current user only) that is removed when the
+transcription ends. The project's ``tmp/`` is the capture container's work
+folder, so nothing here reads or writes it.
+
 Global lock
 -----------
 Whisper is GPU/memory intensive. A file-based lock at
-`{project_root}/tmp/.whisper.lock` ensures only one Whisper process
+`{project_root}/logs/.whisper.lock` ensures only one Whisper process
 runs at a time across all pipeline instances. Other videos queue up
 behind the lock. The lock file is NOT deleted on release so the path
 stays stable.
@@ -42,11 +49,11 @@ own download-plus-verify path then handles that cleanly.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import os
 import platform
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -59,8 +66,7 @@ from .base import (
 )
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-_TMP_DIR = _PROJECT_ROOT / "tmp"
-_LOCK_PATH = _TMP_DIR / ".whisper.lock"
+_LOCK_PATH = _PROJECT_ROOT / "logs" / ".whisper.lock"
 
 # Default openai-whisper model — "small" balances speed and accuracy on CPU
 # while staying memory-light. Override via config.json `whisper_model`.
@@ -148,31 +154,14 @@ _SHA256_IN_MODEL_URL_RE = re.compile(r"/([0-9a-f]{64})/[^/]+\.pt$")
 _SHA256_CHUNK_BYTES = 1 << 20
 
 
-def _ensure_tmp() -> None:
-    _TMP_DIR.mkdir(parents=True, exist_ok=True)
-
-
-def _audio_candidates(video_id: str) -> list[Path]:
-    """Return downloaded audio candidates for ``video_id``, excluding lock files."""
-    return sorted(p for p in _TMP_DIR.glob(f"whisper_{video_id}.*") if p.suffix != ".lock")
-
-
-def _remove_stale_audio_candidates(video_id: str) -> None:
-    """Remove leftovers from previous failed runs before a fresh yt-dlp download."""
-    for candidate in _audio_candidates(video_id):
-        with contextlib.suppress(OSError):
-            candidate.unlink()
-
-
-def _download_audio(video_id: str) -> Path:
+def _download_audio(video_id: str, folder: Path) -> Path:
     """Download audio-only track via yt-dlp as m4a/mp3.
 
-    Returns the path to the downloaded file inside tmp/.
+    Returns the path to the downloaded file inside ``folder``, which the caller
+    creates empty for this one download.
     Raises TranscriptNotAvailable on download failure.
     """
-    _ensure_tmp()
-    _remove_stale_audio_candidates(video_id)
-    out_template = str(_TMP_DIR / f"whisper_{video_id}.%(ext)s")
+    out_template = str(folder / "audio.%(ext)s")
     url = f"https://www.youtube.com/watch?v={video_id}"
 
     try:
@@ -202,7 +191,7 @@ def _download_audio(video_id: str) -> Path:
         raise TranscriptNotAvailable(f"audio_download_failed: {e}") from e
 
     # Find the downloaded file (extension may vary)
-    candidates = _audio_candidates(video_id)
+    candidates = sorted(folder.glob("audio.*"))
     if not candidates:
         raise TranscriptNotAvailable("audio_file_not_found_after_download")
     return candidates[0]
@@ -408,36 +397,24 @@ def fetch_whisper(
         # just no cross-process protection)
         filelock = None  # type: ignore[assignment]
 
-    _ensure_tmp()
+    _LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
     lock_ctx = filelock.FileLock(_LOCK_PATH, timeout=-1) if filelock else _noop_lock()
 
-    with lock_ctx:
-        downloaded: Path | None = None
-        try:
-            if media_path is not None:
-                source_path = media_path
-            else:
-                downloaded = _download_audio(video_id)
-                source_path = downloaded
-            lang_hint = languages[0] if languages else None
-            segments = _run_whisper(source_path, language=lang_hint)
-            snippets = _segments_to_snippets(segments)
+    with lock_ctx, tempfile.TemporaryDirectory(prefix="whisper_") as folder:
+        source_path = media_path or _download_audio(video_id, Path(folder))
+        lang_hint = languages[0] if languages else None
+        segments = _run_whisper(source_path, language=lang_hint)
+        snippets = _segments_to_snippets(segments)
 
-            if not snippets:
-                raise TranscriptNotAvailable("whisper_produced_no_segments")
+        if not snippets:
+            raise TranscriptNotAvailable("whisper_produced_no_segments")
 
-            return build_result(
-                video_id=video_id,
-                source=TranscriptSource.WHISPER,
-                language=lang_hint,
-                snippets=snippets,
-            )
-        finally:
-            # Only clean up a file we downloaded ourselves — never the user's
-            # local --local-media file.
-            if downloaded is not None:
-                with contextlib.suppress(OSError):
-                    downloaded.unlink(missing_ok=True)
+        return build_result(
+            video_id=video_id,
+            source=TranscriptSource.WHISPER,
+            language=lang_hint,
+            snippets=snippets,
+        )
 
 
 class _noop_lock:
