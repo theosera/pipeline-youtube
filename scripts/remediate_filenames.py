@@ -101,7 +101,7 @@ def _mark_manual_review(plans: list[RenamePlan]) -> list[RenamePlan]:
     Links name a note by its stem, so notes that share a stem are renamed
     together or not at all.
     """
-    held = {p.old_stem for p in plans if _has_template_token(p.path)}
+    held = {p.old_stem for p in plans if "<%" in p.new_stem or _has_template_token(p.path)}
     return [replace(p, manual_review=p.old_stem in held) for p in plans]
 
 
@@ -262,8 +262,11 @@ def main(argv: list[str] | None = None) -> int:
         # A referencing note can itself be one of the files renamed above.
         # Follow its destination instead of reopening the now-stale source path.
         current_md = renamed_paths.get(md, md)
-        text = current_md.read_text(encoding="utf-8", errors="ignore")
-        current_md.write_text(rewrite_wikilink_targets(text, renamed), encoding="utf-8")
+        # Bytes that are not UTF-8 go back as they were.
+        text = current_md.read_text(encoding="utf-8", errors="surrogateescape")
+        current_md.write_text(
+            rewrite_wikilink_targets(text, renamed), encoding="utf-8", errors="surrogateescape"
+        )
         print(f"[rewrote links] {_rel(vault_root, current_md)}")
 
     print(f"\n[apply] {len(plans)} renamed, {len(refs)} files re-linked.")
