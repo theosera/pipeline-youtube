@@ -375,7 +375,7 @@ def fetch_whisper(
         When given, transcribe this **local** file directly instead of
         downloading the audio (used by ``--local-media`` / fully-offline mode).
         Whisper reads any ffmpeg-decodable container (mp4/mkv/…). The local
-        file is never deleted; only a self-downloaded temp file is cleaned up.
+        file is never deleted; only the folder of a download is removed.
     """
     # Check the resolved backend's runtime is importable before acquiring lock.
     if _resolve_backend() == "mlx":
@@ -400,7 +400,11 @@ def fetch_whisper(
     _LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
     lock_ctx = filelock.FileLock(_LOCK_PATH, timeout=-1) if filelock else _noop_lock()
 
-    with lock_ctx, tempfile.TemporaryDirectory(prefix="whisper_") as folder:
+    # A folder that cannot be removed must not cost the finished transcript.
+    with (
+        lock_ctx,
+        tempfile.TemporaryDirectory(prefix="whisper_", ignore_cleanup_errors=True) as folder,
+    ):
         source_path = media_path or _download_audio(video_id, Path(folder))
         lang_hint = languages[0] if languages else None
         segments = _run_whisper(source_path, language=lang_hint)
