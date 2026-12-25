@@ -1,4 +1,4 @@
-"""Keep accidental real downloads and external connections out of pytest.
+"""Keep real downloads, external connections and the real Claude CLI out of pytest.
 
 Mocks still work: the audit hook runs only when Python reaches a real OS call.
 It covers collection and fixture setup/teardown as well as test bodies/threads.
@@ -11,11 +11,15 @@ Integration tests must explicitly use ``@pytest.mark.allow_real_network`` and/or
 Marked tests are skipped otherwise. Never use the flag for the ordinary suite.
 The yt-dlp permission allows a child process, including its network activity;
 the network permission alone does not allow starting yt-dlp.
+
+The installed ``claude`` has no permission: every prompt it sends uses the
+developer's plan. A stub named ``claude`` that a test writes itself may run.
 """
 
 import ipaddress
 import os
 import re
+import shutil
 import socket
 import sys
 from collections.abc import Generator
@@ -63,6 +67,18 @@ class _TestIsolation:
     allow_network = False
     allow_yt_dlp = False
 
+    def __init__(self) -> None:
+        # Where the application looks: the pinned path, then PATH.
+        found = (os.environ.get("PIPELINE_YOUTUBE_CLAUDE_BIN"), shutil.which("claude"))
+        self.claude = {"claude", *(os.path.realpath(path) for path in found if path)}
+
+    def check_executable(self, executable: Any) -> None:
+        if not self.enabled or not isinstance(executable, str | bytes | os.PathLike):
+            return
+        name = os.fsdecode(executable)
+        if name in self.claude or os.path.realpath(name) in self.claude:
+            pytest.fail("test isolation: blocked claude startup; mock the call", pytrace=False)
+
     def check_command(self, command: Any) -> None:
         if self.enabled and not self.allow_yt_dlp and _YT_DLP.search(str(command)):
             pytest.fail("test isolation: blocked yt-dlp startup; mock the process", pytrace=False)
@@ -76,6 +92,7 @@ class _TestIsolation:
                 argv = args[0] if args else kwargs.get("args", ())
             else:
                 argv = args[:-1] if spawn.__name__.endswith("e") else args
+            self.check_executable(file)
             self.check_command((file, argv))  # Never inspect the environment.
             return spawn(mode, file, *args, **kwargs)
 
@@ -120,6 +137,8 @@ class _TestIsolation:
     def audit(self, event: str, args: tuple[Any, ...]) -> None:
         if not self.enabled:
             return
+        if event in _PROCESS_EVENTS and event != "os.system":
+            self.check_executable(args[1] if event == "os.spawn" else args[0])
         if event in _PROCESS_EVENTS and not self.allow_yt_dlp:
             # Ignore cwd/env; only inspect the executable and command arguments.
             command = args[:1] if event == "os.system" else args[:2]

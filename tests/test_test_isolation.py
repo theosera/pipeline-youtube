@@ -7,6 +7,7 @@ Thus even a missing guard cannot reach native DNS/network or start a tool.
 
 import os
 import socket
+from pathlib import Path
 
 import pytest
 
@@ -156,6 +157,42 @@ def test_loopback_reaches_independent_backstop():
         )
     ) + int(not hasattr(socket.socket, "sendmsg"))
     result.assert_outcomes(passed=20 - unavailable, skipped=unavailable)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX-style stubs only")
+def test_the_installed_claude_does_not_start(
+    probe_project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    for path in ("installed/claude-1.0", "pinned/claude-2.0", "stub/claude"):
+        file = tmp_path / path
+        file.parent.mkdir()
+        file.write_text("#!/bin/sh\n")
+        file.chmod(0o755)
+    links = tmp_path / "bin"
+    links.mkdir()
+    (links / "claude").symlink_to(tmp_path / "installed" / "claude-1.0")
+    monkeypatch.setenv("PATH", str(links), prepend=os.pathsep)
+    monkeypatch.setenv("PIPELINE_YOUTUBE_CLAUDE_BIN", str(tmp_path / "pinned" / "claude-2.0"))
+    monkeypatch.setenv("PROBE_ROOT", str(tmp_path))
+    project = probe_project("""
+ROOT = os.environ["PROBE_ROOT"]
+
+@pytest.mark.parametrize("path", [
+    "claude", ROOT + "/bin/claude", ROOT + "/installed/claude-1.0", ROOT + "/pinned/claude-2.0",
+])
+def test_installed(path):
+    with pytest.raises(pytest.fail.Exception, match="test isolation: blocked claude startup"):
+        subprocess.Popen([path, "--version"])
+    with pytest.raises(pytest.fail.Exception, match="test isolation: blocked claude startup"):
+        os.spawnv(os.P_WAIT, path, [path, "--version"])
+
+def test_a_stub_reaches_independent_backstop():
+    with pytest.raises(IndependentInterception, match="independent audit backstop"):
+        subprocess.Popen([ROOT + "/stub/claude", "--version"])
+""")
+    result = project.runpytest_subprocess("-q", "--run-real-integration", timeout=30)
+    assert result.ret == pytest.ExitCode.OK, result.stdout.str()
+    result.assert_outcomes(passed=5)
 
 
 def test_flag_alone_keeps_unmarked_tests_guarded(probe_project):
