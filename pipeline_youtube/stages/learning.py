@@ -138,7 +138,7 @@ class CaptureMapping:
 # first ``]`` drops every mapping for those playlists (empty allow-list →
 # Stage 04 emits "画像無し"). Same rule as ``services.confusables``.
 _CAPTURE_PAIR_RE = re.compile(
-    r"\[(\d{1,2}:\d{2})\s*[~〜～]\s*(\d{1,2}:\d{2})\][^\S\n]*\n"
+    r"\[(\d{1,3}:\d{2})\s*[~〜～]\s*(\d{1,3}:\d{2})\][^\S\n]*\n"
     r"[^\S\n]*!\[\[((?:[^\]\n]|\](?!\]))+)\]\]",
     re.MULTILINE,
 )
