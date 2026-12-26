@@ -1,0 +1,10 @@
+# gitleaks findings accepted as not secret. One fingerprint per line
+# (<commit>:<file>:<rule>:<line>), so a new key elsewhere is still reported.
+#
+# Public iOS-app InnerTube API key — it ships in the YouTube iOS app and is
+# documented as such next to INNERTUBE_API_KEY in innertube.py.
+1182f2e883fa5757b17bc37454bc4e8dbc7b373d:pipeline_youtube/transcript/innertube.py:gcp-api-key:45
+
+# Made-up bearer value (a plain character sequence) in a test of the egress
+# guard, which has to see an Authorization header to prove that it stops one.
+ab5c0f76dfa3678d0bcaa819c3a4d3dd93bd19b9:tests/test_block_secret_egress.py:curl-auth-header:109
