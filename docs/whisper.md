@@ -61,4 +61,5 @@ no-op（インストールされない）。Apple Silicon でのみ実体が入�
 ## 誤変換の訂正（任意）
 
 文字起こしの後に、AI で誤変換を直す段を足せる（既定は切）。設定と費用は [docs/transcribe.md](transcribe.md) を参照。
-文字起こしの結果は保存して使い回さないので、`whisper_backend` や `whisper_model` を替えれば、次の実行から効く。
+文字起こしの結果は保存して使い回さないので、`whisper_backend` や `whisper_model` を替えれば、次に文字起こしをする時から効く
+（同じ日に Stage 04 まで済んだ動画は飛ばすので、作り直すには `--force-video <動画の ID>` を付ける）。

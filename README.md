@@ -97,7 +97,7 @@ cp config.example.json config.json
 #   - vault_root (必須): Obsidian Vault のルートパス
 #   - models (任意): ステージ/エージェント別モデル
 #     {"router","stage_01_correct","stage_02","stage_04","alpha","beta","leader","reviewer"} のキーを任意に設定。
-#     router は未設定時に haiku (他は --model にフォールバック)。
+#     未設定の時、router は haiku、stage_01_correct は opus (他は --model にフォールバック)。
 #     "gamma" は後方互換で受理するが無視。
 #   - filler_words (任意): Stage 02 の transcript から除去する日本語フィラー語リスト。
 #     未設定ならデフォルト (えー/えっと/あのー/まあ/なんか 等) を使用。
@@ -179,10 +179,14 @@ caffeinate -i uv run python -m pipeline_youtube.main "https://www.youtube.com/pl
 > そのフォルダに Stage 05 のノートが既に在ると、`00_MOC.md` と、番号と名が同じ章のノートは、手で直した字ごと
 > 上書きされる。章の番号か名が替わると、前の回の章のノートも横に残る。`--resume-reviewed` の 2 回目は、
 > `04_Learning_Material` のノートも上書きする。残したいノートは、先に別の場所へ写しておく。
-> `--stop-after-capture` の後の 1 回目の `--resume-reviewed` では、上書きする物がまだ無い。
+> 初めて処理するプレイリストなら、`--stop-after-capture` の後の 1 回目の `--resume-reviewed` では、
+> 上書きする物がまだ無い。
 >
-> **同じ日のうちに Stage 05 だけをやり直すなら、通常の実行をもう 1 度打つ**: Stage 04 まで済んだ動画は飛ばし、
-> Stage 05 だけを新しいフォルダに書くので、前の回のノートは替わらない。翌日以降は 01 からやり直しになる。
+> **同じ日のうちに Stage 05 だけをやり直すなら、通常の実行をもう 1 度打つ** (`--synthesis-only`・
+> `--resume-reviewed`・`--sub-agents` は付けない): Stage 04 まで済んだ動画は飛ばし、Stage 05 を新しいフォルダに
+> 書くので、前の回のノートは替わらない。まだ 04 が無い動画 (校閲していない動画など) は 01 から実行する。
+> 「同じ日」は、04 のフォルダの名の日付が、打つ日と同じという意味。日付が違えば、全部の動画が 01 からになる。
+> `--sub-agents` を 2 以上にして打つと、05 が前の回のフォルダに上書きされる事がある。
 
 ### CLI フラグ一覧
 
@@ -362,7 +366,7 @@ uv run pytest tests/ -q
 | stage 01 が `all transcript tiers failed` | コンソールの `reason=(...)` か `logs/transcript_stats_YYYY-MM-DD.jsonl` の `fallback_reason` で原因を特定する。`whisper:whisper_not_installed` → **`uv run --extra whisper ...` で実行** (素の `uv run` は extra を毎回剥がす)。`auto:ip_blocked` → 後述の IP ブロック行へ。`retrieve_failed:VideoUnplayable` → 動画が非公開 / 削除 / リージョンブロック |
 | stage 01 が `auto:ip_blocked` で多発 (字幕が大量に落ちる) | **YouTube 側の IP スロットリング (外部要因)**。`--sub-agents` を下げる (1〜2) / 並列を抑える / 実行間隔を空ける。`uv run --extra whisper` を有効にしておけば、字幕がブロックされても音声から Whisper で文字起こしして回避できる |
 | stage 05 が `[skip] only N videos succeeded` | プレイリストの stage 04 成功数が `--min-playlist-size` (デフォルト 3) 未満。成功数を増やすか `--min-playlist-size 2` で緩和 |
-| stage 05 が `[error] synthesis: beta_no_chapters` / `leader_no_chapters` | AI が返した章立てか章が 0 だった。ノートは替わっていない。同じ日のうちに同じ命令をもう 1 度打つと、04 を使い回して 05 だけをやり直す。レビュー後の作り直しが 0 だった時は、作り直す前の出力が 05 のフォルダの `_meta/held/` に残る |
+| stage 05 が `[error] synthesis: beta_no_chapters` / `leader_no_chapters` | AI が返した章立てか章が 0 だった。ノートは替わっていない。同じ日のうちに通常の実行 (`--synthesis-only`・`--resume-reviewed`・`--sub-agents` は付けない) をもう 1 度打つと、04 を使い回して 05 だけをやり直す。レビュー後の作り直しが 0 だった時は、作り直す前の出力が 05 のフォルダの `_meta/held/` に残る |
 | Templater が 04 の md を空ファイルと誤認してリネーム | stage 04 は placeholder を作らず直接書き込むよう設計済み。該当フォルダの Templater テンプレート指定を解除するのが確実 |
 | `--synthesis-only` で `04 folder not found` | 実行日にも過去日にも該当プレイリストの 04 フォルダが無いときに出る。まず 01〜04 を通す |
 | `Stream idle timeout` / `ConnectionRefused` で動画が FAIL | ネットワーク一時障害。リトライ機構 (3 回、計 210s) で吸収するが、laptop sleep 中の長時間断はリトライでもカバーできない。`caffeinate -i` で sleep 防止して再実行 |
