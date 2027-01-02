@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -174,6 +176,45 @@ class TestFlagComposition:
         # No --append-system-prompt or --resume after --tools
         assert "--append-system-prompt" not in cmd[tools_idx:]
         assert "--resume" not in cmd[tools_idx:]
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {},
+            {"allowed_tools": ["WebSearch"]},
+            {"disallow_tools": False},
+            {"resume_session": "abc-123", "extra_args": ["--fallback-model", "haiku"]},
+        ],
+    )
+    def test_configured_mcp_servers_are_left_out(self, kwargs: dict[str, Any]):
+        """`--tools` covers built-in tools only, so MCP needs its own flag."""
+        with patch("subprocess.run") as run:
+            run.return_value = _completed(stdout=json.dumps(SAMPLE_RESPONSE))
+            invoke_claude("hi", **kwargs)
+
+        cmd = run.call_args.args[0]
+        assert cmd.count("--strict-mcp-config") == 1
+        assert "--mcp-config" not in cmd
+        # The tool flags are variadic and must stay last.
+        for flag in ("--tools", "--allowedTools"):
+            if flag in cmd:
+                assert cmd.index("--strict-mcp-config") < cmd.index(flag)
+
+    @pytest.mark.parametrize("inherited", [None, "true"])
+    def test_claude_ai_connectors_are_turned_off(
+        self, monkeypatch: pytest.MonkeyPatch, inherited: str | None
+    ):
+        """The MCP flag does not name claude.ai connectors; a variable turns them off."""
+        if inherited is None:
+            monkeypatch.delenv("ENABLE_CLAUDEAI_MCP_SERVERS", raising=False)
+        else:
+            monkeypatch.setenv("ENABLE_CLAUDEAI_MCP_SERVERS", inherited)
+        with patch("subprocess.run") as run:
+            run.return_value = _completed(stdout=json.dumps(SAMPLE_RESPONSE))
+            invoke_claude("hi")
+
+        assert run.call_args.kwargs["env"]["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
+        assert os.environ.get("ENABLE_CLAUDEAI_MCP_SERVERS") == inherited
 
     def test_append_system_prompt(self):
         with patch("subprocess.run") as run:

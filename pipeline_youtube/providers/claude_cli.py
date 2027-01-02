@@ -395,6 +395,9 @@ def _invoke_claude_once(
         "json",
         "--model",
         model,
+        # `--tools` names built-in tools only. This leaves out the MCP servers in
+        # the user's own configuration.
+        "--strict-mcp-config",
     ]
 
     if system_prompt is not None:
@@ -432,6 +435,9 @@ def _invoke_claude_once(
     # `claude -p` uses OAuth (Pro/Max plan quota) instead of API
     # credit billing. This prevents accidental API credit consumption.
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    # `--strict-mcp-config` is documented for configured MCP servers only. The
+    # connectors of the user's claude.ai account are turned off separately.
+    env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
 
     try:
         result = subprocess.run(
