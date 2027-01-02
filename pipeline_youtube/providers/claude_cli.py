@@ -438,6 +438,9 @@ def _invoke_claude_once(
     # `--strict-mcp-config` is documented for configured MCP servers only. The
     # connectors of the user's claude.ai account are turned off separately.
     env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+    # The Artifact tool publishes a page on claude.ai. It is off by default under
+    # `-p`; this keeps it off if that default changes.
+    env["CLAUDE_CODE_DISABLE_ARTIFACT"] = "1"
 
     try:
         result = subprocess.run(
