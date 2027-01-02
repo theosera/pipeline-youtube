@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import click
 import pytest
 
-from pipeline_youtube import input_resolver, reporting, video_processing
+from pipeline_youtube import input_resolver, pipeline_runner, reporting, video_processing
 from pipeline_youtube.genres import Genre
 from pipeline_youtube.pipeline import NoteReservations
 from pipeline_youtube.playlist import VideoMeta
@@ -171,6 +171,15 @@ def test_video_traceback(shown, tmp_path, monkeypatch):
     text = shown()
     assert "Traceback (most recent call last):" in text
     assert "| RuntimeError: bad[31m2J ok\n| succeeded: 9/9\n" in text
+
+
+def test_mixed_folder_names(shown, tmp_path):
+    done = [
+        VideoRunResult(video=VIDEO, learning_md_path=tmp_path / name / "a.md")
+        for name in ("A", HOSTILE.replace("/", "-"))
+    ]
+    pipeline_runner._warn_on_mixed_phase1_folders(done, "A")
+    assert "'bad\\x1b[31m\\x9b2J\\rok\\nsucceeded: 9-9'\n" in shown()
 
 
 def test_handson_traceback(shown, tmp_path, monkeypatch):
