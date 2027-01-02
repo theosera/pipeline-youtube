@@ -395,6 +395,9 @@ def _invoke_claude_once(
         "json",
         "--model",
         model,
+        # `--tools` names built-in tools only. This leaves out the MCP servers in
+        # the user's own configuration.
+        "--strict-mcp-config",
     ]
 
     if system_prompt is not None:
