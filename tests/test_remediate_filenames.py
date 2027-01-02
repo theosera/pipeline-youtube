@@ -12,6 +12,7 @@ import pytest
 
 from scripts.remediate_filenames import (
     RenamePlan,
+    _rel,
     find_wikilink_refs,
     main,
     rewrite_wikilink_targets,
@@ -167,8 +168,34 @@ class TestApply:
         assert ref.read_text(encoding="utf-8") == f"[[A{ZW}]] [[B]]\n"
         out = capsys.readouterr().out
         assert "MANUAL review (1)" in out
-        assert f"A{ZW}.md\n" in out
+        assert "A\\u200b.md\n" in out
         assert "[apply] 1 renamed" in out
+
+    def test_plan_shows_hidden_characters_as_escapes(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ):
+        _note(tmp_path, "題\u3000x\x1b[31m\x9b2J\ry", "x")
+
+        assert main(["--vault", str(tmp_path)]) == 0
+
+        out = capsys.readouterr().out
+        assert "題\u3000x\\x1b[31m\\x9b2J\\ry.md\n" in out
+        assert not [c for c in out if c != "\n" and (c < " " or "\x7f" <= c <= "\x9f")]
+
+    @pytest.mark.parametrize("stem", ["x\ry", "x<%\ry"], ids=["renamed", "manual"])
+    def test_apply_shows_hidden_characters_as_escapes(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], stem: str
+    ):
+        _note(tmp_path, f"{stem}{ZW}", "x")
+
+        assert main(["--vault", str(tmp_path), "--apply"]) == 0
+
+        out = capsys.readouterr().out
+        assert "\\ry.md\n" in out
+        assert "\r" not in out
+
+    def test_path_outside_the_vault_is_escaped_too(self, tmp_path: Path):
+        assert _rel(tmp_path / "vault", Path("/x\ry.md")) == "/x\\ry.md"
 
     def test_notes_sharing_a_name_are_renamed_together_or_not_at_all(self, tmp_path: Path):
         plain = _note(tmp_path, f"A{ZW}", "A")

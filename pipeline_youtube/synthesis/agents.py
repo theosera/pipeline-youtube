@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 from ..playlist import VideoMeta
 from ..providers.claude_cli import ClaudeResponse, invoke_claude
-from ..sanitize import sanitize_untrusted_text, wrap_untrusted
+from ..sanitize import sanitize_for_terminal, sanitize_untrusted_text, wrap_untrusted
 from .scoring import (
     ChapterPlan,
     CoverageReport,
@@ -839,7 +839,7 @@ def call_alpha_batched(
                     "α batch %d/%d failed: %s",
                     idx + 1,
                     len(batches),
-                    exc,
+                    sanitize_for_terminal(str(exc), context="alpha.error"),
                 )
                 continue
             indexed_topics[idx] = topics
