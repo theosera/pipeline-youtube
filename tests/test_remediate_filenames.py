@@ -167,8 +167,19 @@ class TestApply:
         assert ref.read_text(encoding="utf-8") == f"[[A{ZW}]] [[B]]\n"
         out = capsys.readouterr().out
         assert "MANUAL review (1)" in out
-        assert f"A{ZW}.md\n" in out
+        assert "A\\u200b.md\n" in out
         assert "[apply] 1 renamed" in out
+
+    def test_plan_shows_hidden_characters_as_escapes(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ):
+        _note(tmp_path, "題\u3000x\x1b[31m\x9b2J\ry", "x")
+
+        assert main(["--vault", str(tmp_path)]) == 0
+
+        out = capsys.readouterr().out
+        assert "題\u3000x\\x1b[31m\\x9b2J\\ry.md\n" in out
+        assert not [c for c in out if c != "\n" and (c < " " or "\x7f" <= c <= "\x9f")]
 
     def test_notes_sharing_a_name_are_renamed_together_or_not_at_all(self, tmp_path: Path):
         plain = _note(tmp_path, f"A{ZW}", "A")

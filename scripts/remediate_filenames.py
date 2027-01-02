@@ -192,11 +192,20 @@ def rewrite_wikilink_targets(text: str, renamed: dict[str, str]) -> str:
     return _WIKILINK_RE.sub(_sub, text)
 
 
+def _visible(text: str) -> str:
+    """``text`` for printing, with its hidden characters written as escapes."""
+    # U+3000, the full-width space of Japanese titles, does not count as printable.
+    return "".join(
+        c if c.isprintable() or c == "\u3000" else c.encode("unicode_escape").decode("ascii")
+        for c in text
+    )
+
+
 def _rel(vault_root: Path, p: Path) -> str:
     try:
-        return str(p.relative_to(vault_root))
+        return _visible(str(p.relative_to(vault_root)))
     except ValueError:
-        return str(p)
+        return _visible(str(p))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -228,12 +237,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"## invisible-char renames ({len(plans)})")
     for p in plans:
         print(f"- {_rel(vault_root, p.path)}")
-        print(f"    strip {list(p.invisible_code_points)}  ->  {p.new_stem}.md")
+        print(f"    strip {list(p.invisible_code_points)}  ->  {_visible(p.new_stem)}.md")
 
     print(f"\n## renames of notes with template tokens — MANUAL review ({len(manual)})")
     for p in manual:
         print(f"- {_rel(vault_root, p.path)}")
-        print(f"    strip {list(p.invisible_code_points)}  ->  {p.new_stem}.md")
+        print(f"    strip {list(p.invisible_code_points)}  ->  {_visible(p.new_stem)}.md")
 
     print(f"\n## mixed-script homoglyphs — MANUAL review, not auto-renamed ({len(homoglyphs)})")
     for h in homoglyphs:
@@ -256,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
         p.path.rename(dest)
         renamed[p.old_stem] = dest.stem
         renamed_paths[p.path] = dest
-        print(f"[renamed] {_rel(vault_root, p.path)} -> {dest.name}")
+        print(f"[renamed] {_rel(vault_root, p.path)} -> {_visible(dest.name)}")
 
     for md, _hits in refs.items():
         # A referencing note can itself be one of the files renamed above.

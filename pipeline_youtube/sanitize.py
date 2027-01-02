@@ -11,6 +11,8 @@ from .services.sanitize import (
     UNTRUSTED_OPEN,
     _redact,
     configure_alert_sink,
+    print_exception_for_terminal,
+    sanitize_for_terminal,
     sanitize_untrusted_text,
     wrap_untrusted,
 )
@@ -20,6 +22,8 @@ __all__ = [
     "UNTRUSTED_OPEN",
     "_redact",
     "configure_alert_sink",
+    "print_exception_for_terminal",
+    "sanitize_for_terminal",
     "sanitize_untrusted_text",
     "wrap_untrusted",
 ]

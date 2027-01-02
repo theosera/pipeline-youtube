@@ -34,7 +34,7 @@ from .resume import (
     _load_existing_04_body,
 )
 from .run_result import VideoRunResult
-from .sanitize import sanitize_untrusted_text
+from .sanitize import sanitize_for_terminal
 from .synthesis.agents import compute_synthesis_timeouts
 from .synthesis_runner import run_synthesis
 from .video_processing import _process_video, _run_videos_concurrent
@@ -254,7 +254,7 @@ def _warn_on_mixed_phase1_folders(
         f"stage 05 will write into {folder_override!r}"
     )
     for name in folders:
-        click.echo(f"         {name}")
+        click.echo(f"         {name!r}")
     click.echo("       stage 04 stays beside each summary; only the synthesis is consolidated")
 
 
@@ -293,7 +293,7 @@ def _process_all_videos(
     to_process: list[tuple[int, VideoMeta]] = []
     for i, video in enumerate(videos, 1):
         if video.video_id in completed_ids and video.video_id not in force_set:
-            safe_title = sanitize_untrusted_text(video.title or "", 300, context="video.title")
+            safe_title = sanitize_for_terminal(video.title, 300, context="video.title")
             click.echo(f"\n[{i}/{len(videos)}] {video.video_id} {safe_title}")
             click.echo("  [skip] checkpoint: stage 04 already exists")
             learning_md = _find_existing_04_md(
@@ -349,7 +349,7 @@ def _process_all_videos(
         results.extend(concurrent_results)
     else:
         for i, video in to_process:
-            safe_title = sanitize_untrusted_text(video.title or "", 300, context="video.title")
+            safe_title = sanitize_for_terminal(video.title, 300, context="video.title")
             click.echo(f"\n[{i}/{len(videos)}] {video.video_id} {safe_title}")
             result = _process_video(
                 video,
