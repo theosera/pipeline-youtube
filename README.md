@@ -76,8 +76,9 @@ CI で動かすのは lint / format / type-check / 単体テストのみです�
 ## セットアップ
 
 ```bash
-# 前提: Python 3.13, uv, yt-dlp, ffmpeg, claude CLI が PATH にあること
-cd __skills/pipeline-youtube
+# 前提: Python 3.13 以上, uv, yt-dlp, ffmpeg, claude CLI が PATH にあること (claude は claude login 済み)
+git clone https://github.com/theosera/pipeline-youtube.git
+cd pipeline-youtube
 uv sync
 # Whisper フォールバック (3次) を使う場合は別途インストール。バックエンド/モデルは
 # config.json の whisper_backend / whisper_model で選ぶ (詳細: docs/whisper.md):
@@ -95,8 +96,8 @@ cp config.example.json config.json
 # config.json で設定できるフィールド:
 #   - vault_root (必須): Obsidian Vault のルートパス
 #   - models (任意): ステージ/エージェント別モデル
-#     {"router","stage_02","stage_04","alpha","beta","leader","reviewer"} のキーを任意に設定。
-#     router は未設定時に haiku (他は --model にフォールバック)。
+#     {"router","stage_01_correct","stage_02","stage_04","alpha","beta","leader","reviewer"} のキーを任意に設定。
+#     未設定の時、router は haiku、stage_01_correct は opus (他は --model にフォールバック)。
 #     "gamma" は後方互換で受理するが無視。
 #   - filler_words (任意): Stage 02 の transcript から除去する日本語フィラー語リスト。
 #     未設定ならデフォルト (えー/えっと/あのー/まあ/なんか 等) を使用。
@@ -107,6 +108,9 @@ cp config.example.json config.json
 #   - glossary_path (任意): 固有名詞辞書 (JSON) のパス。指定すると Stage 02 が
 #     既知の誤変換を決定論的に正規化 (例: ビブコーディング → Vibe Coding)。
 #     未指定 (null) なら正規化なし。相対パスは config.json 基準で解決。
+#   - whisper_backend / whisper_model (任意): 文字起こしのフォールバック。詳細: docs/whisper.md
+#   - transcript_correction (任意): true で字幕の誤変換を AI が直す (有料・低速。既定 false)。
+#     詳細: docs/transcribe.md
 # 他のノブ (capture-format / concurrency / min-playlist-size / max-chapters 等) は
 # 都度変わる運用値なので CLI フラグで渡す設計。
 ```
@@ -137,13 +141,18 @@ uv run python -m pipeline_youtube.main "https://www.youtube.com/playlist?list=PL
 # 文字起こし)。★`--extra whisper` を付けないと uv が Whisper を毎回剥がす点に注意。
 uv run --extra whisper python -m pipeline_youtube.main "https://www.youtube.com/playlist?list=PLxxx"
 
-# dry-run (Vault 書き込みなし、stdout に全 md を出力)
+# dry-run (Vault 書き込みなし。AI は呼ぶ。Stage 03 から先は確かめられない)
 uv run python -m pipeline_youtube.main "https://www.youtube.com/playlist?list=PLxxx" --dry-run
 
 # Stage 05 をスキップ (01〜04 だけ処理したい場合)
 uv run python -m pipeline_youtube.main "https://www.youtube.com/playlist?list=PLxxx" --skip-synthesis
 
-# Stage 05 だけ再実行 (既存の 04 md を読み込んでハンズオンを作り直す)
+# 要約を自分で確かめてから続ける: 01〜03 で止め、02 のノートの reviewed を true に替えてから再開
+uv run python -m pipeline_youtube.main "https://www.youtube.com/playlist?list=PLxxx" --stop-after-capture
+uv run python -m pipeline_youtube.main "https://www.youtube.com/playlist?list=PLxxx" --resume-reviewed
+
+# Stage 05 だけ再実行 (既存の 04 md を読み込んでハンズオンを作り直す)。
+# ★前の回の 05 のノートに上書きする。同じ日のうちなら、通常の実行をもう 1 度打つほうがよい (下の注意)
 uv run python -m pipeline_youtube.main "https://www.youtube.com/playlist?list=PLxxx" --synthesis-only
 
 # キャプチャフォーマット指定 (デフォルトは auto = 可能なら WebP)
@@ -166,11 +175,29 @@ uv run python -m pipeline_youtube.main "https://www.youtube.com/watch?v=VIDEO_ID
 caffeinate -i uv run python -m pipeline_youtube.main "https://www.youtube.com/playlist?list=PLxxx"
 ```
 
+> ⚠️ **2 回目の書き直しに注意**: `--synthesis-only` と `--resume-reviewed` は、前の回と同じフォルダに書く。
+> そのフォルダに Stage 05 のノートが既に在ると、`00_MOC.md` と、番号と名が同じ章のノートは、手で直した字ごと
+> 上書きされる。章の番号か名が替わると、前の回の章のノートも横に残る。`--resume-reviewed` の 2 回目は、
+> `04_Learning_Material` のノートも上書きする。残したいノートは、先に別の場所へ写しておく。
+> 初めて処理するプレイリストなら、`--stop-after-capture` の後の 1 回目の `--resume-reviewed` では、
+> 上書きする物がまだ無い。
+>
+> **同じ日のうちに Stage 05 だけをやり直すなら、通常の実行をもう 1 度打つ** (`--synthesis-only`・
+> `--resume-reviewed`・`--sub-agents` は付けない): Stage 04 まで済んだ動画は飛ばし、Stage 05 を新しいフォルダに
+> 書くので、前の回のノートは替わらない。まだ 04 が無い動画 (校閲していない動画など) は 01 から実行する。
+> 「同じ日」は、04 のフォルダの名の日付が、打つ日と同じという意味。日付が違えば、全部の動画が 01 からになる。
+> `--sub-agents` を 2 以上にして打つと、05 が前の回のフォルダに上書きされる事がある。
+> フォルダの名の時刻は分までなので、前の回と同じ分のうちに打つか、`--run-timestamp` で同じ時刻を渡すと、
+> 前の回のノートに上書きする。
+
 ### CLI フラグ一覧
 
 | フラグ | 概要 |
 |---|---|
-| `--dry-run` | Vault 書き込み無しで stdout に md を出力 |
+| `--dry-run` | Vault に書き込まない。AI は呼ぶ。Stage 03 から先は確かめられない |
+| `--handson` | 単一の長編動画から手順のノートを作る ([`docs/handson-mode.md`](docs/handson-mode.md)) |
+| `--local-media DIR` | ダウンロード済みの動画のフォルダから作る ([`docs/local-media.md`](docs/local-media.md)) |
+| `--sub-agents N` | 01〜04 を N 個のプロセスに分けて並列に実行 (デフォルト 1。[`docs/sub-agents.md`](docs/sub-agents.md)) |
 | `--skip-synthesis` | 01〜04 の後、Stage 05 (Agent Teams) をスキップ |
 | `--synthesis-only` | 01〜04 をスキップし、既存 04 md から Stage 05 のみ再実行。実行日のフォルダを優先し、無ければ過去日を新しい順にたどる |
 | `--capture-format {auto,webp,gif}` | キャプチャ出力形式。`auto` は ffmpeg の libwebp / gif2webp 検出結果に応じて WebP を優先、なければ GIF |
@@ -201,7 +228,9 @@ Permanent Note/08_YouTube学習/
 └── 05_Synthesis/{YYYY-MM-DD-HHmm} {playlist}/
     ├── 00_MOC.md                      ← ハブノート (章構成・動画一覧・学習順序)
     ├── 01_{章名}.md 〜 NN_{章名}.md   ← β が動的に章数を決定
-    └── _meta/duplicate_score.json     ← α が算出した重複度スコア
+    └── _meta/
+        ├── duplicate_score.json       ← α が算出した重複度スコア
+        └── held/{YYYY-MM-DD-HHMMSS}/  ← レビュー後の作り直しが章 0 だった時だけ、作り直す前の出力
 ```
 
 - **フォルダ命名**: 日付と時刻はハイフンで連結し、その後ろに半角スペース 1 つ + プレイリスト/動画タイトル。`format_video_note_base` / `format_playlist_folder_name` で一貫。
@@ -234,7 +263,7 @@ Permanent Note/08_YouTube学習/
 
 1. **純正字幕** (`youtube-transcript-api` の manually-created)
 2. **自動生成字幕** (`youtube-transcript-api` の auto-generated)
-3. **ローカル Whisper** (`openai-whisper`、グローバルロックで常に 1 本ずつ実行)
+3. **ローカル Whisper** (`mlx-whisper` か `openai-whisper`。選び方は [`docs/whisper.md`](docs/whisper.md)。グローバルロックで常に 1 本ずつ実行)
 
 各段階の適用結果は `logs/transcript_stats_{YYYY-MM-DD}.jsonl` に JSONL で記録され、どの動画/チャンネルで Whisper フォールバックが多発しているかの統計に使える。
 
@@ -249,7 +278,7 @@ Stage 05 はプレイリストに 3 本以上の動画があるときだけ自�
 | **α** (alpha) | トピック抽出 + 重複度スコア付与 | 全動画の 04 md 本文 | `topics[]` JSON (topic_id / label / source_videos / duplication_count / category) |
 | **β** (beta) | 章立て設計 (章数を動的決定) | α の topics | `chapters[]` JSON (index / label / category / topic_ids) |
 | **coverage** | カバレッジ検証 (Python 集合演算) | α + β | `CoverageReport` (covered / missing) — LLM 不要 |
-| **β retry** | Reflexion リトライ (漏れがあれば 1 回) | β + missing IDs | 修正版 `chapters[]` |
+| **β retry** | Reflexion リトライ (漏れがあれば最大 3 回) | β + missing IDs | 修正版 `chapters[]` |
 | **leader** | 章別 md + MOC 生成 | α + β + coverage + 04 md 本文 | `{moc, chapters[]}` JSON |
 | **reviewer** (ε, `full` プロファイル時のみ) | 規約遵守の最終校正 | Leader 出力 + α + β + coverage | `ReviewerFeedback` (`needs_revision`, `fixes[]`)。必要なら Leader を 1 回再生成 |
 
@@ -310,7 +339,6 @@ uv run mypy pipeline_youtube/ --ignore-missing-imports
 
 ```bash
 uv run pytest tests/ -q
-# 605 passed, 1 skipped (2026-04-24 時点)
 ```
 
 主な対象:
@@ -340,6 +368,7 @@ uv run pytest tests/ -q
 | stage 01 が `all transcript tiers failed` | コンソールの `reason=(...)` か `logs/transcript_stats_YYYY-MM-DD.jsonl` の `fallback_reason` で原因を特定する。`whisper:whisper_not_installed` → **`uv run --extra whisper ...` で実行** (素の `uv run` は extra を毎回剥がす)。`auto:ip_blocked` → 後述の IP ブロック行へ。`retrieve_failed:VideoUnplayable` → 動画が非公開 / 削除 / リージョンブロック |
 | stage 01 が `auto:ip_blocked` で多発 (字幕が大量に落ちる) | **YouTube 側の IP スロットリング (外部要因)**。`--sub-agents` を下げる (1〜2) / 並列を抑える / 実行間隔を空ける。`uv run --extra whisper` を有効にしておけば、字幕がブロックされても音声から Whisper で文字起こしして回避できる |
 | stage 05 が `[skip] only N videos succeeded` | プレイリストの stage 04 成功数が `--min-playlist-size` (デフォルト 3) 未満。成功数を増やすか `--min-playlist-size 2` で緩和 |
+| stage 05 が `[error] synthesis: beta_no_chapters` / `leader_no_chapters` | AI が返した章立てか章が 0 だった。ノートは替わっていない。同じ日のうちに通常の実行 (`--synthesis-only`・`--resume-reviewed`・`--sub-agents` は付けない) をもう 1 度打つと、04 を使い回して 05 だけをやり直す。レビュー後の作り直しが 0 だった時は、作り直す前の出力が 05 のフォルダの `_meta/held/` に残る |
 | Templater が 04 の md を空ファイルと誤認してリネーム | stage 04 は placeholder を作らず直接書き込むよう設計済み。該当フォルダの Templater テンプレート指定を解除するのが確実 |
 | `--synthesis-only` で `04 folder not found` | 実行日にも過去日にも該当プレイリストの 04 フォルダが無いときに出る。まず 01〜04 を通す |
 | `Stream idle timeout` / `ConnectionRefused` で動画が FAIL | ネットワーク一時障害。リトライ機構 (3 回、計 210s) で吸収するが、laptop sleep 中の長時間断はリトライでもカバーできない。`caffeinate -i` で sleep 防止して再実行 |

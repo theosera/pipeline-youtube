@@ -24,7 +24,7 @@ home directory (Threat Model §16: "claude -p は譲らない").
 ## Build the image
 
 ```bash
-cd pipeline-youtube-repo
+cd pipeline-youtube
 docker build -f docker/Dockerfile.capture -t pipeline-youtube-capture:latest .
 ```
 
