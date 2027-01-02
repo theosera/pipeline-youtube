@@ -216,6 +216,22 @@ class TestFlagComposition:
         assert run.call_args.kwargs["env"]["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
         assert os.environ.get("ENABLE_CLAUDEAI_MCP_SERVERS") == inherited
 
+    @pytest.mark.parametrize("inherited", [None, "0"])
+    def test_artifact_tool_is_turned_off(
+        self, monkeypatch: pytest.MonkeyPatch, inherited: str | None
+    ):
+        """It is off by default under `-p`; the variable does not rely on that."""
+        if inherited is None:
+            monkeypatch.delenv("CLAUDE_CODE_DISABLE_ARTIFACT", raising=False)
+        else:
+            monkeypatch.setenv("CLAUDE_CODE_DISABLE_ARTIFACT", inherited)
+        with patch("subprocess.run") as run:
+            run.return_value = _completed(stdout=json.dumps(SAMPLE_RESPONSE))
+            invoke_claude("hi")
+
+        assert run.call_args.kwargs["env"]["CLAUDE_CODE_DISABLE_ARTIFACT"] == "1"
+        assert os.environ.get("CLAUDE_CODE_DISABLE_ARTIFACT") == inherited
+
     def test_append_system_prompt(self):
         with patch("subprocess.run") as run:
             run.return_value = _completed(stdout=json.dumps(SAMPLE_RESPONSE))
